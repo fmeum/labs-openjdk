@@ -2345,6 +2345,15 @@ C2V_VMENTRY_NULL(jobject, boxPrimitive, (JNIEnv* env, jobject, jobject object))
   return JVMCIENV->get_jobject(result);
 C2V_END
 
+// With ReflectionMethodsInDeclarationOrder, the method idnums follow the class
+// file order, unlike the methods array, which is sorted by the addresses of the
+// method name symbols.
+static void maybe_sort_by_idnum(GrowableArray<Method*>* methods) {
+  if (ReflectionMethodsInDeclarationOrder) {
+    methods->sort([](Method** a, Method** b) { return (int) (*a)->method_idnum() - (int) (*b)->method_idnum(); });
+  }
+}
+
 C2V_VMENTRY_NULL(jobjectArray, getDeclaredConstructors, (JNIEnv* env, jobject, ARGUMENT_PAIR(klass)))
   Klass* klass = UNPACK_PAIR(Klass, klass);
   if (klass == nullptr) {
@@ -2363,6 +2372,7 @@ C2V_VMENTRY_NULL(jobjectArray, getDeclaredConstructors, (JNIEnv* env, jobject, A
       constructors_array.append(m);
     }
   }
+  maybe_sort_by_idnum(&constructors_array);
   JVMCIObjectArray methods = JVMCIENV->new_ResolvedJavaMethod_array(constructors_array.length(), JVMCI_CHECK_NULL);
   for (int i = 0; i < constructors_array.length(); i++) {
     methodHandle ctor(THREAD, constructors_array.at(i));
@@ -2390,6 +2400,7 @@ C2V_VMENTRY_NULL(jobjectArray, getDeclaredMethods, (JNIEnv* env, jobject, ARGUME
       methods_array.append(m);
     }
   }
+  maybe_sort_by_idnum(&methods_array);
   JVMCIObjectArray methods = JVMCIENV->new_ResolvedJavaMethod_array(methods_array.length(), JVMCI_CHECK_NULL);
   for (int i = 0; i < methods_array.length(); i++) {
     methodHandle mh(THREAD, methods_array.at(i));
@@ -2432,9 +2443,14 @@ C2V_VMENTRY_NULL(jobjectArray, getAllMethods, (JNIEnv* env, jobject, ARGUMENT_PA
   }
 
   InstanceKlass* iklass = InstanceKlass::cast(klass);
-  JVMCIObjectArray methods = JVMCIENV->new_ResolvedJavaMethod_array(iklass->methods()->length(), JVMCI_CHECK_NULL);
+  GrowableArray<Method*> all_methods;
   for (int i = 0; i < iklass->methods()->length(); i++) {
-    methodHandle mh(THREAD, iklass->methods()->at(i));
+    all_methods.append(iklass->methods()->at(i));
+  }
+  maybe_sort_by_idnum(&all_methods);
+  JVMCIObjectArray methods = JVMCIENV->new_ResolvedJavaMethod_array(all_methods.length(), JVMCI_CHECK_NULL);
+  for (int i = 0; i < all_methods.length(); i++) {
+    methodHandle mh(THREAD, all_methods.at(i));
     JVMCIObject method = JVMCIENV->get_jvmci_method(mh, JVMCI_CHECK_NULL);
     JVMCIENV->put_object_at(methods, i, method);
   }
